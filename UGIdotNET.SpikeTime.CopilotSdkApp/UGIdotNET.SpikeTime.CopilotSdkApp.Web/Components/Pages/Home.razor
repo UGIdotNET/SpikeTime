@@ -1,0 +1,129 @@
+﻿@page "/"
+@using System.ComponentModel
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.Extensions.AI
+@implements IAsyncDisposable
+
+@inject IConfiguration Configuration
+
+<PageTitle>Home</PageTitle>
+
+<h1>Hello, Copilot SDK!</h1>
+
+Welcome to your new app.
+
+<select class="form-select mb-3" @bind="selectedModelId">
+    <option value="">Select a model</option>
+    @foreach (var model in models)
+    {
+        <option value="@model.Id">@model.Name</option>
+    }
+</select>
+
+<EditForm Model="model" OnSubmit="HandleSubmit" FormName="promptForm">
+    <DataAnnotationsValidator />
+
+    <InputText @bind-Value="model.Prompt" class="form-control mb-2" />
+    <button type="submit" class="btn btn-primary">Submit</button>
+</EditForm>
+
+@if (loading)
+{
+    <p>Sto caricando la risposta</p>
+}
+
+<div class="border rounded p-3 mt-3">
+    @response
+</div>
+
+@code {
+    private CopilotClient client;
+
+    private IList<ModelInfo> models = [];
+
+    private string? selectedModelId;
+
+    private ViewModel model = new();
+
+    private string response = string.Empty;
+
+    private bool loading = false;
+
+    private AIFunction weatherTool = default!;
+
+    private async Task HandleSubmit()
+    {
+        await using var session = await client.CreateSessionAsync(new SessionConfig
+        {
+            Model = selectedModelId,
+            Streaming = true,
+            OnPermissionRequest = PermissionHandler.ApproveAll,
+            Tools = [weatherTool]
+        });
+
+        session.On<SessionEvent>(evt =>
+        {
+            switch (evt)
+            {
+                case AssistantMessageDeltaEvent delta:
+                    response += delta.Data.DeltaContent;
+                    break;
+                case SessionIdleEvent idle:
+                    loading = false;
+                    break;
+                default:
+                    break;
+            }
+
+            InvokeAsync(StateHasChanged);
+        });
+
+        loading = true;
+        await session.SendAndWaitAsync(new MessageOptions
+        {
+            Prompt = model.Prompt
+        });
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        client = new CopilotClient(new CopilotClientOptions
+        {
+            Telemetry = new TelemetryConfig
+            {
+                OtlpEndpoint = Configuration["COPILOT_OTLP_ENDPOINT"],
+                OtlpProtocol = "http/protobuf",
+                CaptureContent = true
+            },
+        });
+
+        models = await client.ListModelsAsync();
+
+        weatherTool = CopilotTool.DefineTool(
+            ([Description("The city name")] string city) =>
+            {
+                // In a real app, you'd call a weather API here
+                var conditions = new[] { "sunny", "cloudy", "rainy", "partly cloudy" };
+                var temp = Random.Shared.Next(50, 80);
+                var condition = conditions[Random.Shared.Next(conditions.Length)];
+                return new { city, temperature = $"{temp}°F", condition };
+            },
+            factoryOptions: new AIFunctionFactoryOptions
+            {
+                Name = "get_weather",
+                Description = "Get the current weather for a city",
+            }
+        );
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        return client.DisposeAsync();
+    }
+
+    class ViewModel
+    {
+        [Required]
+        public string Prompt { get; set; } = string.Empty;
+    }
+}

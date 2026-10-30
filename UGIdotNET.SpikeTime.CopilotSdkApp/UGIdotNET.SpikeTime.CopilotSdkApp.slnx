@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="UGIdotNET.SpikeTime.CopilotSdkApp.AppHost/UGIdotNET.SpikeTime.CopilotSdkApp.AppHost.csproj" />
+  <Project Path="UGIdotNET.SpikeTime.CopilotSdkApp.ServiceDefaults/UGIdotNET.SpikeTime.CopilotSdkApp.ServiceDefaults.csproj" />
+  <Project Path="UGIdotNET.SpikeTime.CopilotSdkApp.Web/UGIdotNET.SpikeTime.CopilotSdkApp.Web.csproj" />
+  <Project Path="UGIdotNET.SpikeTime.CopilotSdkApp/UGIdotNET.SpikeTime.CopilotSdkApp.csproj" />
+</Solution>
