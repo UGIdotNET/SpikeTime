@@ -1,0 +1,11 @@
+<Solution>
+  <Project Path="src\SpikeTime.AppHost\SpikeTime.AppHost.csproj" />
+  <Project Path="src\SpikeTime.ServiceDefaults\SpikeTime.ServiceDefaults.csproj" />
+  <Project Path="src\SpikeTime.Web\SpikeTime.Web.csproj" />
+  <Project Path="src\SpikeTime.Api\SpikeTime.Api.csproj" />
+  <Project Path="src\SpikeTime.Application\SpikeTime.Application.csproj" />
+  <Project Path="src\SpikeTime.Domain\SpikeTime.Domain.csproj" />
+  <Project Path="src\SpikeTime.Infrastructure\SpikeTime.Infrastructure.csproj" />
+  <Project Path="tests\SpikeTime.UnitTests\SpikeTime.UnitTests.csproj" />
+  <Project Path="tests\SpikeTime.AcceptanceTests\SpikeTime.AcceptanceTests.csproj" />
+</Solution>

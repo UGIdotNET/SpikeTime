@@ -1,0 +1,20 @@
+# .NET build and test output
+**/bin/
+**/obj/
+TestResults/
+
+# Local configuration and secrets
+.env
+.env.*
+*.secrets.json
+src/**/appsettings.Local.json
+
+# Local tools and IDE state
+.dotnet/
+.vs/
+.idea/
+*.user
+*.suo
+
+# Aspire local state
+.aspire/

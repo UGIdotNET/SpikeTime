@@ -1,0 +1,165 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SpikeTime Infrastructure Status",
+    "version": "1.0.0",
+    "description": "Anonymous status endpoints served independently by api and web at their discovered origins. API readiness verifies the configured database. Web readiness checks API readiness. Neither exposes dependency names, exception details, or credentials."
+  },
+  "security": [],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getReadiness",
+        "summary": "Check end-to-end availability",
+        "description": "Performs a fresh non-destructive check. On api, the overall SQL probe budget is two seconds. On web, the overall API request budget is three seconds. No retry policy or successful-response cache may mask an outage.",
+        "responses": {
+          "200": {
+            "description": "The required dependencies are available.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Available"
+                },
+                "example": {
+                  "status": "available"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required dependency is unavailable, timed out, or returned an invalid response.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                },
+                "example": {
+                  "status": "unavailable"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/UnexpectedError"
+          }
+        }
+      }
+    },
+    "/alive": {
+      "get": {
+        "operationId": "getLiveness",
+        "summary": "Check process liveness without contacting dependencies",
+        "responses": {
+          "200": {
+            "description": "The application can handle an HTTP request; this does not establish readiness.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alive"
+                },
+                "example": {
+                  "status": "alive"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/UnexpectedError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "NoStore": {
+        "description": "Always returned; status responses must not be cached.",
+        "schema": {
+          "type": "string",
+          "enum": ["no-store"]
+        }
+      }
+    },
+    "responses": {
+      "UnexpectedError": {
+        "description": "Unexpected server failure; no exception details are returned.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "status": "error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Available": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["available"]
+          }
+        }
+      },
+      "Unavailable": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["unavailable"]
+          }
+        }
+      },
+      "Alive": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["alive"]
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["error"]
+          }
+        }
+      }
+    }
+  }
+}
