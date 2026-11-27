@@ -1,0 +1,25 @@
+main {
+    margin: 2rem auto;
+    max-width: 48rem;
+    padding: 0 1rem;
+}
+
+section {
+    margin: 2rem 0;
+}
+
+.field {
+    display: grid;
+    gap: .4rem;
+    margin-bottom: 1rem;
+}
+
+input, textarea {
+    max-width: 32rem;
+    padding: .5rem;
+}
+
+article {
+    border-bottom: 1px solid #ccc;
+    padding: .5rem 0;
+}

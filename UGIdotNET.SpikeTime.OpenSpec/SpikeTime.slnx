@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SpikeTime.Tests/SpikeTime.Tests.csproj" />
+  <Project Path="SpikeTime.Web/SpikeTime.Web.csproj" />
+</Solution>

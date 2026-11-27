@@ -1,0 +1,409 @@
+@page "/"
+@rendermode InteractiveServer
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using Microsoft.Data.Sqlite
+@using Microsoft.EntityFrameworkCore
+@using SpikeTime.Web.Data
+@inject TaskService Tasks
+@inject ILogger<Home> Logger
+@inject IJSRuntime JS
+@inject TimeProvider Clock
+
+<PageTitle>SpikeTime - Task</PageTitle>
+
+<main>
+    <h1>I miei task</h1>
+    <section aria-labelledby="new-task">
+        <h2 id="new-task">Nuovo task</h2>
+        <EditForm Model="input" OnValidSubmit="CreateAsync" OnInvalidSubmit="ClearMessages" FormName="create-task">
+            <DataAnnotationsValidator />
+            <div class="field">
+                <label for="title">Titolo</label>
+                <InputText id="title" @bind-Value="input.Title" disabled="@(!interactive || saving)" />
+                <ValidationMessage For="() => input.Title" />
+            </div>
+            <div class="field">
+                <label for="description">Descrizione</label>
+                <InputTextArea id="description" @bind-Value="input.Description" disabled="@(!interactive || saving)" />
+            </div>
+            <button type="submit" disabled="@(!interactive || saving)">Salva task</button>
+        </EditForm>
+        @if (created)
+        {
+            <p role="status">Task creato</p>
+        }
+        @if (errorMessage is not null)
+        {
+            <p role="alert">@errorMessage</p>
+        }
+    </section>
+
+    <section aria-labelledby="pending-tasks">
+        <h2 id="pending-tasks">Da iniziare</h2>
+        @if (!items.Any(item => item.StartedAt is null))
+        {
+            <p>Nessun task da iniziare.</p>
+        }
+        @foreach (var item in items.Where(item => item.StartedAt is null))
+        {
+            <article @key="item.Id">
+                <h3>@item.Title</h3>
+                @if (!string.IsNullOrEmpty(item.Description))
+                {
+                    <p>@item.Description</p>
+                }
+                <button type="button" disabled="@(!interactive || saving)" @onclick="() => StartAsync(item)">Prendi in carico</button>
+            </article>
+        }
+    </section>
+
+    <section aria-labelledby="active-tasks">
+        <h2 id="active-tasks">Task attivi</h2>
+        @if (zoneError is not null)
+        {
+            <p role="alert">@zoneError</p>
+        }
+        else if (zone is not null)
+        {
+            <div class="field">
+                <label for="day">Giorno</label>
+                <InputDate id="day" @bind-Value="selectedDay" disabled="@saving" />
+            </div>
+            @if (selectedDay is { } day)
+            {
+                var now = Clock.GetUtcNow();
+                @foreach (var item in items.Where(item => item.StartedAt is not null))
+                {
+                    var result = TaskDailyView.Calculate(item, day, zone, now);
+                    @if (result.IsActive)
+                    {
+                        <article @key="item.Id">
+                            <h3>@item.Title</h3>
+                            @if (!string.IsNullOrEmpty(item.Description))
+                            {
+                                <p>@item.Description</p>
+                            }
+                            <p>Presa in carico: @FormatInstant(item.StartedAt!.Value)</p>
+                            @if (item.CompletedAt is { } completed)
+                            {
+                                <p>Completamento: @FormatInstant(completed)</p>
+                                <p>Effort totale: @FormatHours(result.TotalEffort!.Value) ore</p>
+                                <p>Effort giornaliero: @FormatHours(result.DailyEffort!.Value) ore</p>
+                            }
+                            else
+                            {
+                                <button type="button" disabled="@saving" @onclick="() => CompleteAsync(item)">Completa</button>
+                            }
+                            @if (editing?.Id == item.Id)
+                            {
+                                <div class="field">
+                                    <label for="@($"start-{item.Id}")">Presa in carico</label>
+                                    <input id="@($"start-{item.Id}")" type="datetime-local" step="0.001" value="@editing.Start"
+                                           disabled="@saving" @onchange="ChangeStart" />
+                                </div>
+                                @if (AmbiguousOffsets(editing.Start) is { Count: > 1 } startOffsets)
+                                {
+                                    <div class="field">
+                                        <label for="@($"start-offset-{item.Id}")">Occorrenza presa in carico</label>
+                                        <select id="@($"start-offset-{item.Id}")" @bind="editing.StartOffset" disabled="@saving">
+                                            <option value="">Seleziona</option>
+                                            @foreach (var offset in startOffsets)
+                                            {
+                                                <option value="@OffsetValue(offset)">@FormatOffset(offset)</option>
+                                            }
+                                        </select>
+                                    </div>
+                                }
+                                @if (item.CompletedAt is not null)
+                                {
+                                    <div class="field">
+                                        <label for="@($"end-{item.Id}")">Completamento</label>
+                                        <input id="@($"end-{item.Id}")" type="datetime-local" step="0.001" value="@editing.End"
+                                               disabled="@saving" @onchange="ChangeEnd" />
+                                    </div>
+                                    @if (AmbiguousOffsets(editing.End) is { Count: > 1 } endOffsets)
+                                    {
+                                        <div class="field">
+                                            <label for="@($"end-offset-{item.Id}")">Occorrenza completamento</label>
+                                            <select id="@($"end-offset-{item.Id}")" @bind="editing.EndOffset" disabled="@saving">
+                                                <option value="">Seleziona</option>
+                                                @foreach (var offset in endOffsets)
+                                                {
+                                                    <option value="@OffsetValue(offset)">@FormatOffset(offset)</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                }
+                                <button type="button" disabled="@saving" @onclick="SaveCorrectionAsync">Salva correzione</button>
+                                <button type="button" disabled="@saving" @onclick="CancelCorrection">Annulla</button>
+                            }
+                            else
+                            {
+                                <button type="button" disabled="@saving" @onclick="() => Edit(item)">Correggi date</button>
+                            }
+                        </article>
+                    }
+                }
+            }
+        }
+    </section>
+    @if (operationError is not null)
+    {
+        <p role="alert">@operationError</p>
+        <button type="button" disabled="@saving" @onclick="RefreshAsync">Aggiorna vista</button>
+    }
+</main>
+
+@code {
+    private TaskInput input = new();
+    private IReadOnlyList<TaskItem> items = [];
+    private bool created;
+    private bool interactive;
+    private bool saving;
+    private string? errorMessage;
+    private string? operationError;
+    private string? zoneError;
+    private BrowserTimeZone? zone;
+    private DateOnly? selectedDay;
+    private CorrectionInput? editing;
+
+    protected override async Task OnInitializedAsync() => items = await Tasks.ListAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            interactive = true;
+            try
+            {
+                zone = BrowserTimeZone.Find(await JS.InvokeAsync<string?>("spikeTime.timeZone"));
+                var today = zone.ToLocal(Clock.GetUtcNow()).Date;
+                selectedDay = new DateOnly(today.Year, today.Month, today.Day);
+            }
+            catch (Exception exception) when (exception is JSException or InvalidOperationException)
+            {
+                Logger.LogWarning(exception, "Impossibile determinare il fuso del browser");
+                zoneError = "Impossibile determinare il fuso del browser.";
+            }
+            StateHasChanged();
+        }
+    }
+
+    private string FormatInstant(DateTimeOffset instant) =>
+        zone!.ToLocal(instant).LocalDateTime.ToDateTimeUnspecified().ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+
+    private static string FormatHours(TimeSpan duration) =>
+        duration.TotalHours.ToString("F2", CultureInfo.GetCultureInfo("it-IT"));
+
+    private Task StartAsync(TaskItem item) => RunActionAsync(() => Tasks.StartAsync(item.Id, item.Version));
+
+    private Task CompleteAsync(TaskItem item) => RunActionAsync(() => Tasks.CompleteAsync(item.Id, item.Version));
+
+    private void Edit(TaskItem item)
+    {
+        editing = new CorrectionInput
+        {
+            Id = item.Id,
+            Version = item.Version,
+            OriginalStart = item.StartedAt!.Value,
+            OriginalEnd = item.CompletedAt,
+            Start = FormatInput(item.StartedAt.Value),
+            End = item.CompletedAt is { } end ? FormatInput(end) : null
+        };
+        operationError = null;
+    }
+
+    private string FormatInput(DateTimeOffset instant) =>
+        zone!.ToLocal(instant).LocalDateTime.ToDateTimeUnspecified()
+            .ToString("yyyy-MM-dd'T'HH:mm:ss.fff", CultureInfo.InvariantCulture);
+
+    private void ChangeStart(ChangeEventArgs args)
+    {
+        editing!.Start = args.Value?.ToString();
+        editing.StartOffset = null;
+    }
+
+    private void ChangeEnd(ChangeEventArgs args)
+    {
+        editing!.End = args.Value?.ToString();
+        editing.EndOffset = null;
+    }
+
+    private IReadOnlyList<TimeSpan> AmbiguousOffsets(string? input) =>
+        TryParseLocal(input, out var local) ? zone!.GetAmbiguousOffsets(local) : [];
+
+    private static bool TryParseLocal(string? input, out DateTime local) =>
+        DateTime.TryParse(input, CultureInfo.InvariantCulture, DateTimeStyles.None, out local);
+
+    private static string OffsetValue(TimeSpan offset) => ((int)offset.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+
+    private static string FormatOffset(TimeSpan offset)
+    {
+        var absolute = offset.Duration();
+        var seconds = absolute.Seconds == 0 ? "" : $":{absolute.Seconds:00}";
+        return $"UTC{(offset < TimeSpan.Zero ? "-" : "+")}{(int)absolute.TotalHours:00}:{absolute.Minutes:00}{seconds}";
+    }
+
+    private DateTimeOffset ParseCorrection(string? input, string? offsetValue, DateTimeOffset original)
+    {
+        if (!TryParseLocal(input, out var local))
+            throw new InvalidOperationException("Inserire una data e ora valide.");
+        TimeSpan? offset = null;
+        if (!string.IsNullOrEmpty(offsetValue))
+        {
+            if (!int.TryParse(offsetValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds))
+                throw new InvalidOperationException("L'occorrenza selezionata non è valida.");
+            offset = TimeSpan.FromSeconds(seconds);
+        }
+        var instant = zone!.ToInstant(local, offset);
+        var previousLocal = zone.ToLocal(original);
+        if (previousLocal.LocalDateTime.ToDateTimeUnspecified().Ticks / TimeSpan.TicksPerMillisecond ==
+            local.Ticks / TimeSpan.TicksPerMillisecond &&
+            previousLocal.Offset.ToTimeSpan() == (offset ?? zone.GetOffsets(local)[0]))
+            return original;
+        return instant;
+    }
+
+    private async Task SaveCorrectionAsync()
+    {
+        var input = editing!;
+        var saved = await RunActionAsync(() =>
+        {
+            var start = ParseCorrection(input.Start, input.StartOffset, input.OriginalStart);
+            var end = input.OriginalEnd is { } originalEnd
+                ? ParseCorrection(input.End, input.EndOffset, originalEnd)
+                : (DateTimeOffset?)null;
+            return Tasks.CorrectAsync(input.Id, input.Version, start, end);
+        });
+        if (saved)
+            editing = null;
+    }
+
+    private void CancelCorrection()
+    {
+        editing = null;
+        operationError = null;
+    }
+
+    private async Task<bool> RunActionAsync(Func<Task> action)
+    {
+        saving = true;
+        created = false;
+        errorMessage = null;
+        operationError = null;
+        try
+        {
+            await action();
+            try
+            {
+                items = await Tasks.ListAsync();
+            }
+            catch (Exception exception) when (IsDatabaseError(exception))
+            {
+                Logger.LogError(exception, "Errore durante l'aggiornamento dell'elenco dei task");
+                operationError = "Task salvato, ma impossibile aggiornare la vista.";
+            }
+            return true;
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            Logger.LogWarning(exception, "Conflitto durante la modifica del task");
+            operationError = "Il task è stato modificato da un'altra sessione. Aggiorna la vista.";
+        }
+        catch (InvalidOperationException exception)
+        {
+            operationError = exception.Message;
+        }
+        catch (Exception exception) when (IsDatabaseError(exception))
+        {
+            Logger.LogError(exception, "Errore durante la modifica del task");
+            operationError = "Impossibile salvare il task. Riprova.";
+        }
+        finally
+        {
+            saving = false;
+        }
+        return false;
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            items = await Tasks.ListAsync();
+            if (editing is not null && items.SingleOrDefault(item => item.Id == editing.Id) is { } current)
+                editing.Version = current.Version;
+            operationError = null;
+        }
+        catch (Exception exception) when (IsDatabaseError(exception))
+        {
+            Logger.LogError(exception, "Errore durante l'aggiornamento dell'elenco dei task");
+            operationError = "Impossibile aggiornare la vista. Riprova.";
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        saving = true;
+        ClearMessages();
+        try
+        {
+            try
+            {
+                await Tasks.CreateAsync(input.Title, input.Description);
+            }
+            catch (Exception exception) when (IsDatabaseError(exception))
+            {
+                Logger.LogError(exception, "Errore durante il salvataggio del task");
+                errorMessage = "Impossibile salvare il task. Riprova.";
+                return;
+            }
+
+            input = new();
+            created = true;
+            try
+            {
+                items = await Tasks.ListAsync();
+            }
+            catch (Exception exception) when (IsDatabaseError(exception))
+            {
+                Logger.LogError(exception, "Errore durante l'aggiornamento dell'elenco dei task");
+                errorMessage = "Task salvato, ma impossibile aggiornare l'elenco.";
+            }
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private void ClearMessages()
+    {
+        created = false;
+        errorMessage = null;
+    }
+
+    private static bool IsDatabaseError(Exception exception) =>
+        exception is DbUpdateException or SqliteException or IOException or UnauthorizedAccessException;
+
+    private sealed class TaskInput
+    {
+        [Required(ErrorMessage = "Il titolo è obbligatorio.")]
+        public string? Title { get; set; }
+        public string? Description { get; set; }
+    }
+
+    private sealed class CorrectionInput
+    {
+        public int Id { get; set; }
+        public long Version { get; set; }
+        public DateTimeOffset OriginalStart { get; set; }
+        public DateTimeOffset? OriginalEnd { get; set; }
+        public string? Start { get; set; }
+        public string? End { get; set; }
+        public string? StartOffset { get; set; }
+        public string? EndOffset { get; set; }
+    }
+}
